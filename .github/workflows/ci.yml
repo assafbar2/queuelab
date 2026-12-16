@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Verify published post-training provenance checksums
+        run: sha256sum -c reports/post-training-2026-11-20/source-checksums.txt
+
+      - name: Run unit, invariant, OOD, and OpenAI-compat tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Rescore scripted pilot demo
+        run: python3 -m harness rescore docs/demo/pilot.json
+
+      - name: Audit saved SmolLM2 and Falcon post-training runs
+        run: |
+          python3 -m training audit --data reports/post-training-2026-11-20 --results reports/post-training-2026-11-20/smol-eval
+          python3 -m training audit --data reports/post-training-2026-11-20 --results reports/post-training-2026-11-20/falcon-eval
