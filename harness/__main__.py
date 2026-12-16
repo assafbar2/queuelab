@@ -5,12 +5,44 @@ import sys
 from pathlib import Path
 
 from .backends import MODELS, load_backend, probe_falcon
-from .simulator import episode, load_pilot, score
+from .simulator import DECISIONS, FACT, SOURCES, digest, episode, load_pilot, score
+
+
+def load_fixture_file(path):
+    contents = path.read_bytes()
+    data = json.loads(contents)
+    openings = data["openings"]
+    ids = set()
+    if not openings or len({item["id"] for item in openings}) != len(openings):
+        raise ValueError("Fixture must have unique non-empty openings")
+    for opening in openings:
+        worlds = opening["worlds"]
+        if len(worlds) < 2 or len({world["finding"] for world in worlds}) != len(worlds):
+            raise ValueError(f"{opening['id']}: expected distinct sibling findings")
+        for world in worlds:
+            records = world["records"]
+            if world["id"] in ids or not records.keys() <= {*SOURCES, FACT}:
+                raise ValueError(f"Invalid fixture {world['id']}")
+            ids.add(world["id"])
+            if world["finding"] not in DECISIONS or not world["paths"]:
+                raise ValueError(f"Missing grading rules for {world['id']}")
+            if any(not path_req or not set(path_req) <= records.keys() for path_req in world["paths"]):
+                raise ValueError(f"Unknown evidence in fixture {world['id']}")
+    return data, digest(contents)
 
 
 def run(args, pilot, fixture_hash):
-    openings = pilot["openings"][:args.limit_openings]
-    choose, backend = load_backend(args.backend, args.device, args.offline)
+    limit = args.limit_openings if args.limit_openings is not None else len(pilot["openings"])
+    openings = pilot["openings"][:limit]
+    choose, backend = load_backend(
+        args.backend,
+        args.device,
+        args.offline,
+        model=args.model,
+        base_url=args.base_url,
+        api_key_env=args.api_key_env,
+        temperature=args.temperature,
+    )
     episodes = []
     for opening in openings:
         for world in opening["worlds"]:
@@ -19,8 +51,8 @@ def run(args, pilot, fixture_hash):
             print(f"{world['id']}: {entry['verdict']['outcome']}", file=sys.stderr)
     report = {
         "schema_version": 1,
-        "split": pilot["split"],
-        "provenance": pilot["provenance"],
+        "split": pilot.get("split", "custom"),
+        "provenance": pilot.get("provenance", "Custom fixture suite"),
         "fixture_sha256": fixture_hash,
         "opening_ids": [opening["id"] for opening in openings],
         "backend": backend,
@@ -64,22 +96,29 @@ def rescore(path, pilot, fixture_hash):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run or verify the QueueLab development pilot.")
+    parser = argparse.ArgumentParser(description="Run or verify QueueLab investigations.")
     commands = parser.add_subparsers(dest="command", required=True)
     runner = commands.add_parser("run", help="Generate traces in the read-only simulator")
-    runner.add_argument("--backend", choices=["rules", *MODELS], default="rules")
+    runner.add_argument("--backend", choices=["rules", "openai-compat", *MODELS], default="rules")
     runner.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     runner.add_argument("--offline", action="store_true", help="Use cached model files only")
-    runner.add_argument("--limit-openings", type=int, choices=range(1, 11), default=10)
+    runner.add_argument("--fixtures", type=Path, default=None, help="Optional fixture JSON path (defaults to fixtures/pilot.json)")
+    runner.add_argument("--limit-openings", type=int, default=None, help="Limit number of openings to evaluate")
+    runner.add_argument("--model", default=None, help="Model name for --backend openai-compat")
+    runner.add_argument("--base-url", default=None, help="Base URL for --backend openai-compat (OpenAI, OpenRouter, Ollama, vLLM)")
+    runner.add_argument("--api-key-env", default="OPENAI_API_KEY", help="Env var holding the API key for openai-compat")
+    runner.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature for openai-compat (default 0.0)")
     runner.add_argument("--output", type=Path, required=True, help="New report path (will not overwrite)")
     audit = commands.add_parser("rescore", help="Verify a saved trace without loading a model")
     audit.add_argument("report", type=Path)
+    audit.add_argument("--fixtures", type=Path, default=None, help="Optional fixture JSON path (defaults to fixtures/pilot.json)")
     probe = commands.add_parser("probe-falcon", help="Try one native Falcon tool call without executing it")
     probe.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     probe.add_argument("--offline", action="store_true", help="Use cached model files only")
     args = parser.parse_args()
     try:
-        pilot, fixture_hash = load_pilot()
+        fixtures_arg = getattr(args, "fixtures", None)
+        pilot, fixture_hash = load_fixture_file(fixtures_arg) if fixtures_arg else load_pilot()
         if args.command == "run" and args.output.exists():
             raise FileExistsError(f"Choose a new output path: {args.output}")
         if args.command == "probe-falcon":

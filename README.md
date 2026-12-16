@@ -73,3 +73,26 @@ Look for `"attempted": 21`, `"successes": 21`, and `"matched_opening_successes":
 In the earlier development pilot we ran all 21 scenarios locally with both unchanged models. Neither completed an investigation. Falcon never made an accepted record request in the full pilot. SmolLM2 started by checking the run history on every ticket, but kept rereading it or sent a recommendation the runner couldn’t accept. The [pilot run record](reports/local-run-2026-11-20/README.md) has its full traces and replay video. The post-training scores above come from a separate held-out comparison.
 
 [Run the one-action check and see what has to work before training](docs/PILOT.md#check-one-falcon-action). The pilot guide also explains how to [run locally or in Colab](docs/PILOT.md#rerun-the-current-model-pilot).
+
+## Benchmark other models & run the test suite
+
+You can run any OpenAI-compatible model (OpenAI, OpenRouter, Ollama, vLLM, LM Studio, or MLX server) against the pilot, the 60-case holdout, or the opt-in **20-scenario OOD/adversarial split** (`fixtures/ood_adversarial.json` — misleading customer hypotheses, red herrings, and missing diagnostic logs) with zero extra dependencies:
+
+```sh
+# Run the provenance, evidence-leakage, OOD, and backend tests
+python3 -m unittest discover -s tests -v
+
+# Verify published post-training source checksums remain intact
+sha256sum -c reports/post-training-2026-11-20/source-checksums.txt
+
+# Benchmark an OpenAI-compatible model on the OOD adversarial split
+export OPENAI_API_KEY=...
+python3 -m harness run \
+  --backend openai-compat \
+  --model gpt-4o-mini \
+  --fixtures fixtures/ood_adversarial.json \
+  --output /tmp/ood-gpt4omini.json
+
+# Verify any saved trace deterministically
+python3 -m harness rescore /tmp/ood-gpt4omini.json --fixtures fixtures/ood_adversarial.json
+```

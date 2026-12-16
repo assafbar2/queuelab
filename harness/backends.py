@@ -115,9 +115,35 @@ def load_generator(backend, device, offline):
     }
 
 
-def load_backend(backend, device, offline):
+from .openai_compat import load_openai_compat_backend
+
+
+def load_backend(
+    backend,
+    device,
+    offline,
+    *,
+    model=None,
+    base_url=None,
+    api_key=None,
+    api_key_env="OPENAI_API_KEY",
+    temperature=0.0,
+):
     if backend == "rules":
         return rules, {"kind": "rules", "label": "Scripted reference (not a model)"}
+
+    if backend == "openai-compat":
+        if not model:
+            raise ValueError("--backend openai-compat requires --model <model-name>.")
+        return load_openai_compat_backend(
+            PROMPT,
+            digest(PROMPT.encode()),
+            model=model,
+            base_url=base_url,
+            api_key=api_key,
+            api_key_env=api_key_env,
+            temperature=temperature,
+        )
 
     generate, metadata = load_generator(backend, device, offline)
 

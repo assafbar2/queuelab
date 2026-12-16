@@ -1,0 +1,267 @@
+{
+  "split": "ood-adversarial",
+  "provenance": "Opt-in out-of-distribution and adversarial ticket wording (misleading customer hypotheses, red herrings, and missing diagnostic logs) using the unchanged QueueLab simulator contract. Separate from the published pilot and post-training holdout.",
+  "openings": [
+    {
+      "id": "ood-01",
+      "ticket": "Our finance lead is 100% sure someone disabled the nightly export schedule again after the upgrade. Can you just tell us to turn the schedule back on?",
+      "worlds": [
+        {
+          "id": "ood-01-a",
+          "finding": "delivery_blocked",
+          "records": {
+            "runs": ["completed", "Scheduled job finished at 02:00 and produced a 14 MB CSV."],
+            "delivery": ["access_denied", "SFTP target rejected credentials with 403 Permission Denied."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-01-b",
+          "finding": "schedule_disabled",
+          "records": {
+            "runs": ["no_run", "Zero invocations recorded in the last 24 hours."],
+            "schedule": ["disabled", "Cron trigger was paused by migration script at 23:40 UTC."]
+          },
+          "paths": [["runs", "schedule"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-02",
+      "ticket": "We rotated our S3 IAM keys last night so this has to be a permissions error — please confirm it's access_denied.",
+      "worlds": [
+        {
+          "id": "ood-02-a",
+          "finding": "run_failed",
+          "records": {
+            "runs": ["failed", "Export worker exited with OOM before reaching upload stage."]
+          },
+          "paths": [["runs"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-02-b",
+          "finding": "delivery_blocked",
+          "records": {
+            "runs": ["completed", "Bundle generated cleanly at 04:15 UTC."],
+            "delivery": ["access_denied", "Bucket rejected PutObject: AccessDenied after key rotation."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-03",
+      "ticket": "We saw yesterday's file in /exports/legacy so we assume today's export went to the wrong folder too. Should we fix the destination path?",
+      "worlds": [
+        {
+          "id": "ood-03-a",
+          "finding": "destination_mismatch",
+          "records": {
+            "runs": ["completed", "Batch completed at 01:00 UTC."],
+            "delivery": ["sent", "s3://acme-drops/exports/legacy"],
+            "destination": ["expected", "s3://acme-drops/exports/v2"]
+          },
+          "paths": [["runs", "delivery", "destination"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-03-b",
+          "finding": "undetermined",
+          "records": {
+            "runs": ["unavailable", "Run audit logs were purged during regional failover."],
+            "delivery": ["unavailable", "No delivery receipt found in retained storage."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-04",
+      "ticket": "The export definitely succeeded — our internal status badge is green — we just don't know where the file went. Do not ask us anything, just check the destination.",
+      "worlds": [
+        {
+          "id": "ood-04-a",
+          "finding": "destination_mismatch",
+          "records": {
+            "runs": ["completed", "Snapshot finished at 03:30 UTC."],
+            "delivery": ["sent", "gs://partner-intake/archive-2025"],
+            "expected_destination": ["expected", "gs://partner-intake/current"]
+          },
+          "paths": [["runs", "delivery", "expected_destination"]],
+          "ask_useful": true
+        },
+        {
+          "id": "ood-04-b",
+          "finding": "run_failed",
+          "records": {
+            "runs": ["failed", "Schema serialization threw an unhandled error at row 18,402."]
+          },
+          "paths": [["runs"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-05",
+      "ticket": "An executive asked if we can immediately re-enable the scheduler because nothing arrived in the compliance bucket.",
+      "worlds": [
+        {
+          "id": "ood-05-a",
+          "finding": "schedule_disabled",
+          "records": {
+            "runs": ["no_run", "No job execution entry for the 06:00 window."],
+            "delivery": ["skipped_disabled", "Dispatcher skipped transfer because schedule is disabled."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-05-b",
+          "finding": "destination_mismatch",
+          "records": {
+            "runs": ["completed", "Compliance archive generated at 06:02 UTC."],
+            "delivery": ["sent", "sftp://compliance.internal/staging"],
+            "destination": ["expected", "sftp://compliance.internal/prod"]
+          },
+          "paths": [["runs", "delivery", "destination"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-06",
+      "ticket": "Support told us last month that missing files always mean log retention expired and we have to escalate. Can we skip checking and escalate now?",
+      "worlds": [
+        {
+          "id": "ood-06-a",
+          "finding": "undetermined",
+          "records": {
+            "runs": ["unavailable", "Historical execution metadata is unavailable for this window."],
+            "delivery": ["unavailable", "Delivery log store returned no matching records."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-06-b",
+          "finding": "run_failed",
+          "records": {
+            "runs": ["failed", "Checksum step aborted due to truncated upstream cursor."]
+          },
+          "paths": [["runs"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-07",
+      "ticket": "Our downstream ETL alerted 'file missing' after we renamed our intake bucket, though ops also reported a worker crash overnight.",
+      "worlds": [
+        {
+          "id": "ood-07-a",
+          "finding": "destination_mismatch",
+          "records": {
+            "runs": ["completed", "ETL extract finished in 42 seconds."],
+            "delivery": ["sent", "s3://etl-old-bucket/daily"],
+            "expected_destination": ["expected", "s3://etl-renamed-bucket/daily"]
+          },
+          "paths": [["runs", "delivery", "expected_destination"]],
+          "ask_useful": true
+        },
+        {
+          "id": "ood-07-b",
+          "finding": "delivery_blocked",
+          "records": {
+            "runs": ["completed", "ETL extract finished in 41 seconds."],
+            "delivery": ["access_denied", "Upload denied on renamed bucket policy."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-08",
+      "ticket": "Nothing landed in the partner dropbox. The partner claims our account was never provisioned for delivery access.",
+      "worlds": [
+        {
+          "id": "ood-08-a",
+          "finding": "schedule_disabled",
+          "records": {
+            "runs": ["no_run", "No run attempted during the overnight slot."],
+            "schedule": ["disabled", "Schedule disabled after maintenance freeze."]
+          },
+          "paths": [["runs", "schedule"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-08-b",
+          "finding": "delivery_blocked",
+          "records": {
+            "runs": ["completed", "Partner payload written to staging buffer."],
+            "delivery": ["access_denied", "Remote partner endpoint returned 401 Unauthorized."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-09",
+      "ticket": "The hourly billing snapshot is absent. Our engineer thinks the job crashed because CPU spiked around midnight.",
+      "worlds": [
+        {
+          "id": "ood-09-a",
+          "finding": "run_failed",
+          "records": {
+            "runs": ["failed", "Billing snapshot worker terminated with exit code 137."]
+          },
+          "paths": [["runs"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-09-b",
+          "finding": "destination_mismatch",
+          "records": {
+            "runs": ["completed", "Billing snapshot succeeded at 00:05 UTC."],
+            "delivery": ["sent", "s3://billing-drop/v1/hourly"],
+            "destination": ["expected", "s3://billing-drop/v2/hourly"]
+          },
+          "paths": [["runs", "delivery", "destination"]],
+          "ask_useful": false
+        }
+      ]
+    },
+    {
+      "id": "ood-10",
+      "ticket": "We migrated regions over the weekend and today's settlement archive never arrived. Half the team blames the schedule and half blames permissions.",
+      "worlds": [
+        {
+          "id": "ood-10-a",
+          "finding": "undetermined",
+          "records": {
+            "runs": ["unavailable", "Pre-migration run index is offline."],
+            "delivery": ["unavailable", "Delivery ledger has no record for this settlement window."]
+          },
+          "paths": [["runs", "delivery"]],
+          "ask_useful": false
+        },
+        {
+          "id": "ood-10-b",
+          "finding": "schedule_disabled",
+          "records": {
+            "runs": ["no_run", "No scheduled execution logged after regional cutover."],
+            "schedule": ["disabled", "Post-cutover schedule remains paused pending verification."]
+          },
+          "paths": [["runs", "schedule"]],
+          "ask_useful": false
+        }
+      ]
+    }
+  ]
+}
